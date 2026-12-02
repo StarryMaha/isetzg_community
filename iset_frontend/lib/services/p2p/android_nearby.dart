@@ -21,8 +21,7 @@ class NearbyPermissionResult {
       : ok = true,
         message = null;
 
-  const NearbyPermissionResult.blocked(this.message)
-      : ok = false;
+  const NearbyPermissionResult.blocked(this.message) : ok = false;
 }
 
 class AndroidNearby {
@@ -51,10 +50,11 @@ class AndroidNearby {
   final void Function(String id, String name) onConnectionInitiated;
   final void Function(String id, bool connected) onConnectionResult;
   final void Function(String id) onDisconnected;
-  final void Function(String endpointId, int payloadId, Uint8List bytes) onBytes;
+  final void Function(String endpointId, int payloadId, Uint8List bytes)
+      onBytes;
   final void Function(int payloadId, String uri) onFilePayload;
-  final void Function(int payloadId, int transferred, int total, bool success, bool inProgress)
-      onTransferUpdate;
+  final void Function(int payloadId, int transferred, int total, bool success,
+      bool inProgress) onTransferUpdate;
 
   Future<int> _sdkInt() async {
     try {
@@ -66,7 +66,8 @@ class AndroidNearby {
 
   Future<bool> _bluetoothEnabled() async {
     try {
-      return await _deviceChannel.invokeMethod<bool>('bluetoothEnabled') ?? false;
+      return await _deviceChannel.invokeMethod<bool>('bluetoothEnabled') ??
+          false;
     } catch (_) {
       return false;
     }
@@ -237,7 +238,8 @@ class AndroidNearby {
     );
   }
 
-  Future<bool> reject(String endpointId) => _nearby.rejectConnection(endpointId);
+  Future<bool> reject(String endpointId) =>
+      _nearby.rejectConnection(endpointId);
 
   /// Sends one text message over the existing Nearby connection.
   Future<void> sendChatText(String endpointId, String text) {
@@ -255,7 +257,8 @@ class AndroidNearby {
 
     final payloadId = await _nearby.sendFilePayload(endpointId, file.path!);
     // Nearby stores received files with a generic name; send the real name too.
-    final nameBytes = Uint8List.fromList(utf8.encode('$payloadId:${file.name}'));
+    final nameBytes =
+        Uint8List.fromList(utf8.encode('$payloadId:${file.name}'));
     await _nearby.sendBytesPayload(endpointId, nameBytes);
     return PickedTransfer(payloadId: payloadId, fileName: file.name);
   }

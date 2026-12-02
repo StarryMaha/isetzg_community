@@ -14,44 +14,31 @@ class QrScanScreen extends StatefulWidget {
 }
 
 class _QrScanScreenState extends State<QrScanScreen> {
-  final MobileScannerController _controller = MobileScannerController(
-    formats: const [BarcodeFormat.qrCode],
-  );
   bool _handled = false;
-  bool _starting = true;
-  bool _permissionGranted = false;
+  bool _checkingPermission = true;
   String? _cameraError;
 
   @override
   void initState() {
     super.initState();
-    _requestCamera();
+    _requestCameraPermission();
   }
 
-  Future<void> _requestCamera() async {
+  Future<void> _requestCameraPermission() async {
     final status = await Permission.camera.request();
     if (!mounted) return;
     if (!status.isGranted) {
       setState(() {
-        _starting = false;
+        _checkingPermission = false;
         _cameraError = status.isPermanentlyDenied
             ? 'Camera access is blocked. Open Android settings and allow Camera for ISET Community Hub.'
             : 'Camera access is needed to scan a device QR.';
       });
-      return;
+    } else {
+      // Building MobileScanner after permission is granted lets the widget
+      // attach its controller before the camera starts.
+      setState(() => _checkingPermission = false);
     }
-    // Build the MobileScanner widget first. It starts the controller only once
-    // the camera view is attached, which avoids the common "start before mount"
-    // failure on Android.
-    setState(() {
-      _permissionGranted = true;
-    });
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
   }
 
   void _onDetect(BarcodeCapture capture) {
@@ -72,9 +59,39 @@ class _QrScanScreenState extends State<QrScanScreen> {
         return 'Camera access is needed to scan a device QR.';
       case MobileScannerErrorCode.unsupported:
         return 'This device has no usable camera for QR scanning.';
+      case MobileScannerErrorCode.controllerNotAttached:
+        return 'The camera was not ready. Close this screen and try again.';
       default:
         return error.errorCode.message;
     }
+  }
+
+  Widget _cameraErrorView(String message) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.qr_code_scanner, size: 48, color: AppColors.muted),
+            const SizedBox(height: 16),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white),
+            ),
+            if (message.contains('Android settings') ||
+                message.contains('Camera access')) ...[
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: openAppSettings,
+                child: const Text('Open settings'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -85,47 +102,14 @@ class _QrScanScreenState extends State<QrScanScreen> {
         fit: StackFit.expand,
         children: [
           if (_cameraError != null)
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.all(28),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.qr_code_scanner, size: 48,
-                        color: AppColors.muted),
-                    const SizedBox(height: 16),
-                    Text(
-                      _cameraError!,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white),
-                    ),
-                    if (_cameraError!.contains('Android settings')) ...[
-                      const SizedBox(height: 16),
-                      FilledButton(
-                        onPressed: openAppSettings,
-                        child: const Text('Open settings'),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            )
-          else if (_starting || !_permissionGranted)
+            _cameraErrorView(_cameraError!)
+          else if (_checkingPermission)
             const Center(child: CircularProgressIndicator())
           else
             MobileScanner(
-              controller: _controller,
               onDetect: _onDetect,
-              errorBuilder: (_, error) => Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(28),
-                  child: Text(
-                    _scannerMessage(error),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white),
-                  ),
-                ),
-              ),
+              errorBuilder: (_, error) =>
+                  _cameraErrorView(_scannerMessage(error)),
             ),
           Positioned(
             left: 20,

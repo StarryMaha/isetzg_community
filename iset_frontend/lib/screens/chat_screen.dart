@@ -98,8 +98,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                 : !chat.autoNearby
                                     ? "You're in offline mode • Auto Nearby is off"
                                     : "You're in offline mode • connect nearby to send",
-                    style: const TextStyle(
-                        color: AppColors.accent, fontSize: 12),
+                    style:
+                        const TextStyle(color: AppColors.accent, fontSize: 12),
                   ),
                 ),
                 const Text('Auto Nearby',
@@ -135,10 +135,13 @@ class _ChatScreenState extends State<ChatScreen> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 14, vertical: 10),
                               constraints: BoxConstraints(
-                                maxWidth: MediaQuery.of(context).size.width * 0.75,
+                                maxWidth:
+                                    MediaQuery.of(context).size.width * 0.75,
                               ),
                               decoration: BoxDecoration(
-                                color: mine ? AppColors.primary : AppColors.surface2,
+                                color: mine
+                                    ? AppColors.primary
+                                    : AppColors.surface2,
                                 borderRadius: BorderRadius.circular(16),
                               ),
                               child: Column(

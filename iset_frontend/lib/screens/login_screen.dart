@@ -92,7 +92,9 @@ class _LoginScreenState extends State<LoginScreen> {
                     TextFormField(
                       controller: _identifier,
                       decoration: InputDecoration(
-                        hintText: _register ? 'Student ID' : 'Student ID or university email',
+                        hintText: _register
+                            ? 'Student ID'
+                            : 'Student ID or university email',
                         prefixIcon: const Icon(Icons.mail_outline),
                       ),
                       validator: (v) => (v == null || v.trim().isEmpty)
@@ -120,13 +122,15 @@ class _LoginScreenState extends State<LoginScreen> {
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton(
-                          onPressed: () {}, child: const Text('Forgot password?')),
+                          onPressed: () {},
+                          child: const Text('Forgot password?')),
                     ),
                     if (auth.error != null) ...[
                       const SizedBox(height: 4),
                       Text(
                         auth.error!,
-                        style: const TextStyle(color: Colors.redAccent, fontSize: 13),
+                        style: const TextStyle(
+                            color: Colors.redAccent, fontSize: 13),
                         textAlign: TextAlign.center,
                       ),
                     ],

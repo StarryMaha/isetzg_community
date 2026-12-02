@@ -31,7 +31,9 @@ class ChatMessage {
   DateTime? get sentAt {
     if (timestamp.isEmpty) return null;
     try {
-      final text = timestamp.contains('T') ? timestamp : timestamp.replaceFirst(' ', 'T');
+      final text = timestamp.contains('T')
+          ? timestamp
+          : timestamp.replaceFirst(' ', 'T');
       final utc = text.endsWith('Z') ? text : '${text}Z';
       return DateTime.parse(utc).toLocal();
     } catch (_) {

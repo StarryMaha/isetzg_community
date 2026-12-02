@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/p2p/android_nearby.dart';
@@ -115,6 +116,24 @@ class NearbyQrPayload {
 
   static final RegExp _codePattern = RegExp(r'^[A-F0-9]{6}$');
 
+  /// Extracts a six-digit ISET code from an advertised Nearby name such as
+  /// `ISET-AB12CD` or `Alice|ISET-AB12CD`.
+  static String? codeFromName(String raw) {
+    final normalized = raw.trim().toUpperCase();
+    if (normalized.startsWith('ISET-')) {
+      final candidate = normalized.substring(5).trim();
+      if (_codePattern.hasMatch(candidate)) return candidate;
+    }
+    for (final part in raw.split('|').reversed) {
+      final candidate = part.trim().toUpperCase();
+      if (candidate.startsWith('ISET-')) {
+        final code = candidate.substring(5).trim();
+        if (_codePattern.hasMatch(code)) return code;
+      }
+    }
+    return null;
+  }
+
   static NearbyQrPayload? parse(String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return null;
@@ -148,6 +167,7 @@ class NearbyQrPayload {
 }
 
 enum TransferKind { incoming, outgoing }
+
 enum TransferStatus { running, done, failed }
 
 class TransferItem {
@@ -186,14 +206,13 @@ class NearbyChatMessage {
 /// Exposes Android Nearby Connections state to the UI. All Android-only calls
 /// live in android_nearby.dart and are only made when [supported] is true.
 class P2PProvider extends ChangeNotifier {
-  P2PProvider({SharedPreferences? prefs})
-      : _deviceCode = _initialCode(prefs) {
+  P2PProvider({SharedPreferences? prefs}) : _deviceCode = _initialCode(prefs) {
     if (supported) {
       _service = AndroidNearby(
         onEndpointFound: (id, name) => _addUnique(
-              _endpoints,
-              Peer(id: id, name: _friendlyName(name), rawName: name),
-            ),
+          _endpoints,
+          Peer(id: id, name: _friendlyName(name), rawName: name),
+        ),
         onEndpointLost: (id) => _remove(_endpoints, id),
         onConnectionInitiated: (id, name) {
           final handshake = NearbyHandshake.parse(name);
@@ -236,9 +255,9 @@ class P2PProvider extends ChangeNotifier {
             orElse: () => _endpoints.firstWhere(
               (p) => p.id == id,
               orElse: () => Peer(
-                    id: id,
-                    name: id.length > 6 ? id.substring(0, 6) : id,
-                  ),
+                id: id,
+                name: id.length > 6 ? id.substring(0, 6) : id,
+              ),
             ),
           );
           _remove(_pending, id);
@@ -331,22 +350,26 @@ class P2PProvider extends ChangeNotifier {
             if (transfer.kind == TransferKind.incoming) {
               if (uri == null) {
                 transfer.status = TransferStatus.failed;
-                _status = 'Received ${transfer.fileName} but could not save it.';
+                _status =
+                    'Received ${transfer.fileName} but could not save it.';
               } else {
                 // Keep the transfer running until the native save confirms.
                 _service!.saveReceivedFile(uri, transfer.fileName).then((path) {
                   if (path == null) {
                     transfer.status = TransferStatus.failed;
-                    _status = 'Received ${transfer.fileName} but could not save it.';
+                    _status =
+                        'Received ${transfer.fileName} but could not save it.';
                   } else {
                     transfer.status = TransferStatus.done;
                     transfer.savedPath = path;
-                    _status = 'Saved ${transfer.fileName} to $AndroidNearby.receivedFolder';
+                    _status =
+                        'Saved ${transfer.fileName} to $AndroidNearby.receivedFolder';
                   }
                   notifyListeners();
                 }).catchError((_) {
                   transfer.status = TransferStatus.failed;
-                  _status = 'Received ${transfer.fileName} but could not save it.';
+                  _status =
+                      'Received ${transfer.fileName} but could not save it.';
                   notifyListeners();
                 });
               }
@@ -448,19 +471,48 @@ class P2PProvider extends ChangeNotifier {
     _qrHandshakeCodes.clear();
   }
 
+  /// ProxyProviders call [setIdentity] while the widget tree is being built.
+  /// Notifying synchronously there marks dependents dirty during build, so a
+  /// notification triggered from a build phase is deferred to the next frame.
+  void _notifyChanged() {
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => notifyListeners());
+      return;
+    }
+    notifyListeners();
+  }
+
   void setDisplayName(String name) {
     final trimmed = name.trim().replaceAll('|', ' ');
     if (trimmed.isEmpty || trimmed == _myName) return;
     _myName = trimmed;
-    notifyListeners();
+    _notifyChanged();
   }
 
   /// Stable identity is attached to QR payloads and connection requests so
   /// nearby chat can route by user id instead of a display name.
   void setIdentity({int? userId, String? studentId, String? name}) {
-    if (userId != null) _myUserId = userId;
-    if (studentId != null) _myStudentId = studentId.trim();
-    if (name != null) setDisplayName(name);
+    var changed = false;
+    if (userId != null && userId != _myUserId) {
+      _myUserId = userId;
+      changed = true;
+    }
+    if (studentId != null) {
+      final trimmed = studentId.trim();
+      if (trimmed != _myStudentId) {
+        _myStudentId = trimmed;
+        changed = true;
+      }
+    }
+    if (name != null) {
+      final trimmed = name.trim().replaceAll('|', ' ');
+      if (trimmed.isNotEmpty && trimmed != _myName) {
+        _myName = trimmed;
+        changed = true;
+      }
+    }
+    if (changed) _notifyChanged();
   }
 
   void clearIdentity() {
@@ -493,7 +545,8 @@ class P2PProvider extends ChangeNotifier {
       _connected.any((p) => p.name == peerName);
 
   String? _codeForPeer(Peer peer) =>
-      NearbyHandshake.parse(peer.rawName)?.code ?? _codeFromAdvertised(peer.rawName);
+      NearbyHandshake.parse(peer.rawName)?.code ??
+      _codeFromAdvertised(peer.rawName);
 
   Peer? _connectedPeerForUser(int userId) {
     for (final peer in _connected) {
@@ -536,6 +589,7 @@ class P2PProvider extends ChangeNotifier {
           ? 'Searching for nearby devices…'
           : 'Nearby could not start. Check Google Play Services and try again.';
     } catch (error) {
+      debugPrint('Nearby start failed: $error');
       _running = false;
       _status = 'Nearby could not start. ${_friendlyError(error)}';
     }
@@ -545,10 +599,34 @@ class P2PProvider extends ChangeNotifier {
   String _friendlyError(Object error) {
     final text = error.toString();
     if (text.contains('8001')) return 'Nearby was already active. Try again.';
+    if (text.contains('8002')) {
+      return 'Nearby discovery was already running. Try again.';
+    }
+    if (text.contains('8003')) {
+      return 'This device is already connecting to that phone.';
+    }
+    if (text.contains('8004')) {
+      return 'The other phone rejected the connection. Reopen its QR and try again.';
+    }
+    if (text.contains('8007') || text.contains('8034')) {
+      return 'Bluetooth/Wi-Fi radio error. Turn Bluetooth on, wait a moment, and try again.';
+    }
+    if (text.contains('8011')) {
+      return 'That device is no longer visible. Keep its QR screen open and scan again.';
+    }
+    if (text.contains('8012')) {
+      return 'The connection dropped. Keep both phones close and try again.';
+    }
     if (text.contains('8022')) return 'A Nearby permission was denied.';
-    if (text.contains('8032')) return 'A required Nearby permission is missing.';
-    if (text.contains('8034')) return 'Turn on Bluetooth and try again.';
-    return 'Make sure Google Play Services is available, then try again.';
+    if (text.contains('8032')) {
+      return 'A required Nearby permission is missing.';
+    }
+    final raw = text
+        .replaceFirst(RegExp(r'^[A-Za-z]+Exception:\s*'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (raw.isEmpty) return 'Nearby could not complete the request. Try again.';
+    return 'Nearby error: ${raw.length > 140 ? raw.substring(0, 140) : raw}';
   }
 
   /// Scans a QR payload, starts Nearby if needed, then connects to the matching
@@ -606,7 +684,8 @@ class P2PProvider extends ChangeNotifier {
         );
         _connectionWaiters.remove(endpoint.id);
         if (!connected) {
-          _status = 'Could not complete the connection. Keep both screens open and try again.';
+          _status =
+              'Could not complete the connection. Keep both screens open and try again.';
           notifyListeners();
         }
         return connected;
@@ -614,7 +693,8 @@ class P2PProvider extends ChangeNotifier {
       await Future.delayed(const Duration(milliseconds: 300));
     }
 
-    _status = 'Could not find that device yet. Keep its QR screen open and try again.';
+    _status =
+        'Could not find that device yet. Keep its QR screen open and try again.';
     notifyListeners();
     return false;
   }
@@ -665,9 +745,29 @@ class P2PProvider extends ChangeNotifier {
       await service.requestConnection(parts.join('|'), peer.id);
       _status = 'Connecting to ${peer.name}…';
     } catch (error) {
+      debugPrint('Nearby requestConnection failed: $error');
+      final text = error.toString();
+      final waiter = _connectionWaiters[peer.id];
+      final alreadyConnected = _connected.any((p) => p.id == peer.id);
+      final alreadyPending = _pending.any((p) => p.id == peer.id);
+      if (text.contains('8003') && (alreadyConnected || alreadyPending)) {
+        if (alreadyConnected) {
+          _status = 'Already connected to ${peer.name}.';
+          _connectionWaiters.remove(peer.id);
+          if (waiter != null && !waiter.isCompleted) waiter.complete(true);
+        } else {
+          // onConnectionResult will complete the existing waiter.
+          _status = 'Connection to ${peer.name} is already pending…';
+        }
+        notifyListeners();
+        return;
+      }
+      if (text.contains('8011')) _remove(_endpoints, peer.id);
       _status = 'Connection request failed: ${_friendlyError(error)}';
-      final waiter = _connectionWaiters.remove(peer.id);
-      if (waiter != null && !waiter.isCompleted) waiter.complete(false);
+      final pendingWaiter = _connectionWaiters.remove(peer.id);
+      if (pendingWaiter != null && !pendingWaiter.isCompleted) {
+        pendingWaiter.complete(false);
+      }
     }
     notifyListeners();
   }
@@ -755,10 +855,10 @@ class P2PProvider extends ChangeNotifier {
     final peer = _connected.firstWhere(
       (p) => p.id == endpointId,
       orElse: () => Peer(
-            id: endpointId,
-            name: endpointId.length > 6 ? endpointId.substring(0, 6) : endpointId,
-            rawName: endpointId,
-          ),
+        id: endpointId,
+        name: endpointId.length > 6 ? endpointId.substring(0, 6) : endpointId,
+        rawName: endpointId,
+      ),
     );
     _chatMessages.add(NearbyChatMessage(
       peerName: peer.name,

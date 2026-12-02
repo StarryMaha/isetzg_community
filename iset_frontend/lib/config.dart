@@ -9,4 +9,8 @@ const String apiBaseUrl = String.fromEnvironment(
   defaultValue: 'http://localhost:3000',
 );
 
-String apiUrl(String path) => '$apiBaseUrl$path';
+String apiUrl(String path) {
+  final base = apiBaseUrl.replaceFirst(RegExp(r'/+$'), '');
+  final suffix = path.startsWith('/') ? path : '/$path';
+  return '$base$suffix';
+}

@@ -1,6 +1,7 @@
 const express = require('express');
 const db = require('../db');
 const authenticateToken = require('../middleware/auth');
+const { createNotification, emitNotification } = require('../notifications');
 
 const router = express.Router();
 
@@ -15,6 +16,7 @@ router.post('/send', authenticateToken, (req, res) => {
   if (typeof content !== 'string' || content.trim() === '') {
     return res.status(400).json({ error: 'Message content is required' });
   }
+  const text = content.trim().slice(0, 4000);
 
   // Validate receiver_id
   const receiverId = Number(receiver_id);
@@ -35,7 +37,7 @@ router.post('/send', authenticateToken, (req, res) => {
 
     const result = db
       .prepare('INSERT INTO messages (sender_id, receiver_id, content) VALUES (?, ?, ?)')
-      .run(sender_id, receiverId, content);
+      .run(sender_id, receiverId, text);
 
     const message = db
       .prepare('SELECT id, sender_id, receiver_id, content, timestamp FROM messages WHERE id = ?')
@@ -43,6 +45,20 @@ router.post('/send', authenticateToken, (req, res) => {
 
     // Deliver live to the recipient's room, same as the socket-only path.
     if (io) io.to(`user:${receiverId}`).emit('message:new', message);
+
+    const sender = db.prepare('SELECT name FROM users WHERE id = ?').get(sender_id);
+    const notification = createNotification({
+      userId: receiverId,
+      type: 'message',
+      title: `${sender?.name || 'A student'} sent you a message`,
+      body: text.slice(0, 140),
+      data: {
+        sender_id,
+        sender_name: sender?.name || 'Student',
+        message_id: message.id,
+      },
+    });
+    emitNotification(io, receiverId, notification);
 
     return res.status(201).json(message);
   } catch (error) {

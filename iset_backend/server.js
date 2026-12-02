@@ -12,6 +12,9 @@ const cors = require('cors');
 const path = require('path');
 const authRoutes = require('./routes/auth');
 const messageRoutes = require('./routes/messages');
+const groupRoutes = require('./routes/groups');
+const notificationRoutes = require('./routes/notifications');
+const networkRoutes = require('./routes/network');
 const { setupRealtime } = require('./realtime');
 
 const app = express();
@@ -22,6 +25,8 @@ app.use(express.json());
 app.use('/uploads/avatars', express.static(path.join(__dirname, 'uploads', 'avatars')));
 
 app.use('/api/auth', authRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/network', networkRoutes);
 
 app.get('/', (req, res) => {
     res.json({
@@ -32,9 +37,15 @@ app.get('/', (req, res) => {
 
 const server = require('http').createServer(app);
 const io = setupRealtime(server);
+app.set('io', io);
 
 // REST send broadcasts through the same Socket.IO instance as the socket path.
 app.use('/api/messages', messageRoutes(io));
+app.use('/api/groups', groupRoutes(io));
+
+app.use('/api', (req, res) => {
+    res.status(404).json({ error: `API route not found: ${req.method} ${req.originalUrl}` });
+});
 
 app.use((error, req, res, next) => {
     const status = error.status || 500;

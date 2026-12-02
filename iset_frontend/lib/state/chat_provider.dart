@@ -38,10 +38,19 @@ List<ChatMessage> mergeChatMessages(
 }
 
 class ChatProvider extends ChangeNotifier {
-  ChatProvider(this._api, this._prefs,
-      {P2PProvider? p2p, bool connectSocket = true})
-      : _p2p = p2p,
+  ChatProvider(
+    this._api,
+    this._prefs, {
+    P2PProvider? p2p,
+    bool connectSocket = true,
+    void Function(Map<String, dynamic>)? onNotification,
+    void Function(Map<String, dynamic>)? onGroupMessage,
+    void Function(int)? onGroupDeleted,
+  })  : _p2p = p2p,
         _connectSocket = connectSocket,
+        _onNotification = onNotification,
+        _onGroupMessage = onGroupMessage,
+        _onGroupDeleted = onGroupDeleted,
         _autoNearby = _prefs.getBool(_autoNearbyKey) ?? true {
     _p2p?.onChatText = _onNearbyText;
   }
@@ -52,6 +61,9 @@ class ChatProvider extends ChangeNotifier {
   final ApiClient _api;
   final SharedPreferences _prefs;
   final P2PProvider? _p2p;
+  final void Function(Map<String, dynamic>)? _onNotification;
+  final void Function(Map<String, dynamic>)? _onGroupMessage;
+  final void Function(int)? _onGroupDeleted;
 
   /// Production leaves this on. Tests can disable it while exercising the
   /// REST/history path without opening a real socket.
@@ -64,7 +76,6 @@ class ChatProvider extends ChangeNotifier {
   List<AppUser> _contacts = const [];
   final Map<int, List<ChatMessage>> _threads = {};
   final Set<int> _loadingThreads = {};
-  final Set<int> _loadedThreads = {};
   final Set<int> _onlineUsers = {};
   bool _sending = false;
   String? _error;
@@ -119,7 +130,6 @@ class ChatProvider extends ChangeNotifier {
       _contacts = const [];
       _threads.clear();
       _loadingThreads.clear();
-      _loadedThreads.clear();
       _onlineUsers.clear();
       _connection = ChatConnection.offline;
       _offlineMode = false;
@@ -182,6 +192,28 @@ class ChatProvider extends ChangeNotifier {
       final message = ChatMessage.fromJson(data as Map<String, dynamic>);
       _addMessage(message.senderId, message);
       notifyListeners();
+    });
+    socket.on('notification:new', (data) {
+      if (data is Map<String, dynamic>) {
+        _onNotification?.call(data);
+      } else if (data is Map) {
+        _onNotification?.call(Map<String, dynamic>.from(data));
+      }
+    });
+    socket.on('group:message:new', (data) {
+      if (data is Map<String, dynamic>) {
+        _onGroupMessage?.call(data);
+      } else if (data is Map) {
+        _onGroupMessage?.call(Map<String, dynamic>.from(data));
+      }
+    });
+    socket.on('group:deleted', (data) {
+      if (data is Map && data['group_id'] != null) {
+        final id = data['group_id'] is int
+            ? data['group_id'] as int
+            : int.tryParse(data['group_id'].toString());
+        if (id != null) _onGroupDeleted?.call(id);
+      }
     });
 
     socket.connect();
@@ -253,16 +285,16 @@ class ChatProvider extends ChangeNotifier {
   Future<void> loadHistory(int otherId) async {
     final token = _token;
     if (token == null) return;
-    if (_loadingThreads.contains(otherId) || _loadedThreads.contains(otherId)) {
-      return;
-    }
+    // Always reload: reopening a conversation must pick up messages that
+    // arrived from the server or another device since the last visit.
+    if (_loadingThreads.contains(otherId)) return;
     _loadingThreads.add(otherId);
     notifyListeners();
     try {
       final history = await _api.fetchConversation(token, otherId);
       // Merge instead of replacing: a live message may already be on screen.
-      _threads[otherId] = mergeChatMessages(_threads[otherId] ?? const [], history);
-      _loadedThreads.add(otherId);
+      _threads[otherId] =
+          mergeChatMessages(_threads[otherId] ?? const [], history);
     } on ApiException catch (error) {
       // Keep any Nearby messages already received for this peer.
       _threads.putIfAbsent(otherId, () => <ChatMessage>[]);
@@ -298,7 +330,8 @@ class ChatProvider extends ChangeNotifier {
               serverError.message.contains('offline mode');
           if (networkDown) {
             if (_socketStillConnected) {
-              _error = 'The server did not accept that message. Chat is still connected; try again.';
+              _error =
+                  'The server did not accept that message. Chat is still connected; try again.';
               return false;
             }
             _handleNetworkLoss();
@@ -307,7 +340,8 @@ class ChatProvider extends ChangeNotifier {
               _lastDelivery = 'nearby';
               return true;
             }
-            _error = "You're in offline mode. Connect to another device nearby to send.";
+            _error =
+                "You're in offline mode. Connect to another device nearby to send.";
             return false;
           }
           _error = serverError.message;
@@ -319,7 +353,8 @@ class ChatProvider extends ChangeNotifier {
         _lastDelivery = 'nearby';
         return true;
       }
-      _error = "You're in offline mode. Connect to another device nearby to send.";
+      _error =
+          "You're in offline mode. Connect to another device nearby to send.";
       return false;
     } catch (_) {
       _error = 'Something went wrong. Please try again.';
@@ -357,7 +392,9 @@ class ChatProvider extends ChangeNotifier {
     if (!sent) return false;
 
     final now = DateTime.now();
-    _addMessage(receiverId, ChatMessage(
+    _addMessage(
+        receiverId,
+        ChatMessage(
           id: -now.microsecondsSinceEpoch,
           senderId: _myId ?? -1,
           receiverId: receiverId,
@@ -396,7 +433,9 @@ class ChatProvider extends ChangeNotifier {
     if (contact.id == -1) return;
 
     final now = DateTime.now();
-    _addMessage(contact.id, ChatMessage(
+    _addMessage(
+        contact.id,
+        ChatMessage(
           id: -now.microsecondsSinceEpoch - 1,
           senderId: contact.id,
           receiverId: _myId ?? -1,

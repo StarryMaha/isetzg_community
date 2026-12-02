@@ -2,7 +2,12 @@ package com.example.iset_community
 
 import android.bluetooth.BluetoothManager
 import android.content.ContentValues
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.net.wifi.WifiInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -53,9 +58,70 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "sdkInt" -> result.success(Build.VERSION.SDK_INT)
                     "bluetoothEnabled" -> result.success(isBluetoothEnabled())
+                    "wifiDetails" -> result.success(wifiDetails())
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun formatIpv4(rawIp: Int): String? {
+        if (rawIp == 0) return null
+        return String.format(
+            "%d.%d.%d.%d",
+            rawIp and 0xff,
+            (rawIp shr 8) and 0xff,
+            (rawIp shr 16) and 0xff,
+            (rawIp shr 24) and 0xff,
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun wifiDetails(): Map<String, Any?>? = try {
+        val manager =
+            applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val cm =
+            applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+        val hasWifiTransport = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        val modernInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            caps?.transportInfo as? WifiInfo
+        } else {
+            null
+        }
+        val info = modernInfo ?: manager?.connectionInfo
+        if (info == null) {
+            null
+        } else {
+            val dhcp = manager?.dhcpInfo
+            val ip = formatIpv4(info.ipAddress) ?: dhcp?.let { formatIpv4(it.ipAddress) }
+            val gateway = dhcp?.let { formatIpv4(it.gateway) }
+            val subnetMask = dhcp?.let { formatIpv4(it.netmask) }
+            val rxMbps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && info.rxLinkSpeedMbps > 0) {
+                info.rxLinkSpeedMbps
+            } else {
+                null
+            }
+            val txMbps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && info.txLinkSpeedMbps > 0) {
+                info.txLinkSpeedMbps
+            } else {
+                null
+            }
+            mapOf(
+                "ssid" to info.ssid,
+                "linkSpeedMbps" to info.linkSpeed.takeIf { it > 0 },
+                "rxLinkSpeedMbps" to rxMbps,
+                "txLinkSpeedMbps" to txMbps,
+                "rssi" to info.rssi,
+                "frequencyMhz" to info.frequency.takeIf { it > 0 },
+                "ipAddress" to ip,
+                "gateway" to gateway,
+                "subnetMask" to subnetMask,
+                "bssid" to info.bssid,
+                "wifiConnected" to (hasWifiTransport || ip != null),
+            )
+        }
+    } catch (_: Exception) {
+        null
     }
 
     private fun isBluetoothEnabled(): Boolean = try {

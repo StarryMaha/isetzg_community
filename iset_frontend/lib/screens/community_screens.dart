@@ -12,6 +12,8 @@ import '../theme.dart';
 import 'chat_screen.dart';
 import 'qr_scan_screen.dart';
 
+export 'groups_screen.dart';
+
 /// Shown to guests on screens that need an account.
 class LockedView extends StatelessWidget {
   final String title;
@@ -27,10 +29,13 @@ class LockedView extends StatelessWidget {
           children: [
             const Icon(Icons.lock_outline, size: 48, color: AppColors.muted),
             const SizedBox(height: 16),
-            Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            Text(title,
+                style:
+                    const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             const Text('Sign in with your student account to use this feature.',
-                textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted)),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.muted)),
             const SizedBox(height: 20),
             FilledButton(
               style: FilledButton.styleFrom(minimumSize: const Size(200, 48)),
@@ -50,7 +55,8 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-        child: Text(text, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+        child: Text(text,
+            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
       );
 }
 
@@ -90,7 +96,8 @@ class ChatsScreen extends StatelessWidget {
                 const SizedBox(width: 6),
                 Text(
                   chat.modeLabel,
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w600),
                 ),
                 const Spacer(),
                 const Text('Auto Nearby',
@@ -139,7 +146,8 @@ class ChatsScreen extends StatelessWidget {
                           ),
                         ),
                         title: Text(contact.name,
-                            style: const TextStyle(fontWeight: FontWeight.w600)),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w600)),
                         subtitle: Text(
                           last?.content ?? 'Tap to start chatting',
                           maxLines: 1,
@@ -157,7 +165,9 @@ class ChatsScreen extends StatelessWidget {
                             const SizedBox(height: 4),
                             Icon(Icons.circle,
                                 size: 9,
-                                color: online ? AppColors.primary : AppColors.muted),
+                                color: online
+                                    ? AppColors.primary
+                                    : AppColors.muted),
                           ],
                         ),
                         onTap: () => Navigator.of(context).push(
@@ -175,54 +185,7 @@ class ChatsScreen extends StatelessWidget {
   }
 }
 
-// ---------- Groups ----------
-class GroupsScreen extends StatelessWidget {
-  const GroupsScreen({super.key});
-
-  static const _groups = [
-    ('Algorithms', '24 members', Icons.code),
-    ('Networks', '18 members', Icons.router_outlined),
-    ('Databases', '31 members', Icons.storage_outlined),
-    ('English club', '12 members', Icons.translate),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const _Header('Study groups'),
-        Expanded(
-          child: GridView.count(
-            crossAxisCount: 2,
-            padding: const EdgeInsets.all(20),
-            mainAxisSpacing: 14,
-            crossAxisSpacing: 14,
-            children: [
-              for (final g in _groups)
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                      color: AppColors.surface, borderRadius: BorderRadius.circular(20)),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Icon(g.$3, color: AppColors.primary, size: 30),
-                      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(g.$1, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-                        Text(g.$2, style: const TextStyle(color: AppColors.muted, fontSize: 13)),
-                      ]),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
+// GroupsScreen is implemented in groups_screen.dart and exported above.
 
 // ---------- Files ----------
 class FilesScreen extends StatefulWidget {
@@ -244,6 +207,8 @@ class _FilesScreenState extends State<FilesScreen> {
     final p2p = context.read<P2PProvider>();
     p2p.setDisplayName(myName);
     p2p.beginQrSharing();
+    FocusScope.of(context).unfocus();
+    debugPrint('ISET QR payload: ${p2p.qrPayload}');
 
     // Show the QR immediately. Nearby permissions/radios can take time or show
     // a system prompt; blocking on them made the dialog look like it never
@@ -263,27 +228,45 @@ class _FilesScreenState extends State<FilesScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(12),
+                    width: 220,
+                    height: 220,
+                    padding: const EdgeInsets.all(10),
                     color: Colors.white,
                     child: QrImageView(
                       data: nearby.qrPayload,
                       version: QrVersions.auto,
-                      size: 210,
+                      size: 200,
                       backgroundColor: Colors.white,
                       foregroundColor: Colors.black,
-                      errorStateBuilder: (_, __) => const SizedBox(
-                        height: 210,
+                      errorStateBuilder: (_, error) => SizedBox(
+                        width: 200,
+                        height: 200,
                         child: Center(
-                          child: Text('QR unavailable',
-                              style: TextStyle(color: Colors.black)),
+                          child: Text(
+                            'QR unavailable: $error',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.red,
+                              fontSize: 11,
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   Text(nearby.pairingCode,
                       style: const TextStyle(
                           fontWeight: FontWeight.w800, letterSpacing: 1.5)),
+                  const SizedBox(height: 6),
+                  SelectableText(
+                    nearby.qrPayload,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 10,
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   Text(
                     nearby.running
@@ -378,7 +361,10 @@ class _FilesScreenState extends State<FilesScreen> {
             ],
           ),
           const SizedBox(height: 8),
-          LinearProgressIndicator(value: transfer.status == TransferStatus.done ? 1 : transfer.progress),
+          LinearProgressIndicator(
+              value: transfer.status == TransferStatus.done
+                  ? 1
+                  : transfer.progress),
         ],
       ),
     );
@@ -390,7 +376,8 @@ class _FilesScreenState extends State<FilesScreen> {
     final chat = context.watch<ChatProvider>();
     final myName = context.read<AuthProvider>().user?.name ?? 'ISET student';
     final received = p2p.transfers
-        .where((t) => t.kind == TransferKind.incoming && t.status == TransferStatus.done)
+        .where((t) =>
+            t.kind == TransferKind.incoming && t.status == TransferStatus.done)
         .toList();
 
     return Column(
@@ -418,12 +405,15 @@ class _FilesScreenState extends State<FilesScreen> {
                 FilledButton.icon(
                   onPressed: () => p2p.running ? p2p.stop() : p2p.start(myName),
                   icon: Icon(p2p.running ? Icons.stop : Icons.wifi_tethering),
-                  label: Text(p2p.running ? 'Stop nearby sharing' : 'Start nearby sharing'),
+                  label: Text(p2p.running
+                      ? 'Stop nearby sharing'
+                      : 'Start nearby sharing'),
                 ),
                 if (p2p.status.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Text(p2p.status,
-                      style: const TextStyle(color: AppColors.accent, fontSize: 12)),
+                      style: const TextStyle(
+                          color: AppColors.accent, fontSize: 12)),
                 ],
                 const SizedBox(height: 12),
                 Container(
@@ -474,12 +464,14 @@ class _FilesScreenState extends State<FilesScreen> {
                 ),
                 const SizedBox(height: 20),
                 const Text('Nearby devices',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 8),
                 if (p2p.endpoints.isEmpty &&
                     p2p.pending.isEmpty &&
                     p2p.connected.isEmpty)
-                  const Text('No devices found yet. Keep both devices unlocked.',
+                  const Text(
+                      'No devices found yet. Keep both devices unlocked.',
                       style: TextStyle(color: AppColors.muted)),
                 for (final peer in p2p.endpoints)
                   _peerTile(peer, 'Connect', () => p2p.connect(peer)),
@@ -493,7 +485,8 @@ class _FilesScreenState extends State<FilesScreen> {
                   _peerTile(peer, 'Chat', () {
                     final contact = chat.contacts.firstWhere(
                       (c) => c.name == peer.name,
-                      orElse: () => const AppUser(id: -1, studentId: '', name: ''),
+                      orElse: () =>
+                          const AppUser(id: -1, studentId: '', name: ''),
                     );
                     if (contact.id == -1) {
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -512,7 +505,8 @@ class _FilesScreenState extends State<FilesScreen> {
                   }),
                 const SizedBox(height: 16),
                 const Text('Transfers',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 8),
                 if (p2p.transfers.isEmpty)
                   const Text('No transfers yet.',
@@ -520,7 +514,8 @@ class _FilesScreenState extends State<FilesScreen> {
                 for (final transfer in p2p.transfers) _transferTile(transfer),
                 const SizedBox(height: 16),
                 const Text('Received files',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                 const Text('Downloads / ISET Community Hub files',
                     style: TextStyle(fontSize: 11, color: AppColors.muted)),
                 const SizedBox(height: 8),
@@ -574,7 +569,8 @@ class ProfileScreen extends StatelessWidget {
             child: Text('Student Name',
                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800))),
         const Center(
-            child: Text('student@iset.tn', style: TextStyle(color: AppColors.muted))),
+            child: Text('student@iset.tn',
+                style: TextStyle(color: AppColors.muted))),
         const SizedBox(height: 24),
         tile(Icons.edit_outlined, 'Edit profile'),
         tile(Icons.sync_alt, 'Connection preferences'),
@@ -583,7 +579,8 @@ class ProfileScreen extends StatelessWidget {
         const Divider(height: 32),
         ListTile(
           leading: const Icon(Icons.logout, color: Colors.redAccent),
-          title: const Text('Sign out', style: TextStyle(color: Colors.redAccent)),
+          title:
+              const Text('Sign out', style: TextStyle(color: Colors.redAccent)),
           onTap: () => context.read<AuthProvider>().signOut(),
         ),
       ],

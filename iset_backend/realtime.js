@@ -2,6 +2,7 @@ const { Server } = require('socket.io');
 const jwt = require('jsonwebtoken');
 const db = require('./db');
 const { JWT_SECRET } = require('./middleware/auth');
+const { createNotification, emitNotification } = require('./notifications');
 
 // userId -> Set of connected socket ids
 const online = new Map();
@@ -31,6 +32,15 @@ function setupRealtime(server) {
   io.on('connection', (socket) => {
     const uid = socket.userId;
     socket.join(`user:${uid}`);
+
+    try {
+      const memberships = db
+        .prepare('SELECT group_id FROM group_members WHERE user_id = ?')
+        .all(uid);
+      for (const row of memberships) {
+        socket.join(`group:${row.group_id}`);
+      }
+    } catch (_) {}
 
     if (!online.has(uid)) online.set(uid, new Set());
     online.get(uid).add(socket.id);
@@ -67,6 +77,21 @@ function setupRealtime(server) {
 
         // Only the recipient's room receives the live event.
         io.to(`user:${receiverId}`).emit('message:new', message);
+
+        const sender = db.prepare('SELECT name FROM users WHERE id = ?').get(uid);
+        const notification = createNotification({
+          userId: receiverId,
+          type: 'message',
+          title: `${sender?.name || 'A student'} sent you a message`,
+          body: text.slice(0, 140),
+          data: {
+            sender_id: uid,
+            sender_name: sender?.name || 'Student',
+            message_id: message.id,
+          },
+        });
+        emitNotification(io, receiverId, notification);
+
         done({ ok: true, message });
       } catch (error) {
         done({ ok: false, error: 'Failed to send message' });

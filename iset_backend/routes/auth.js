@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const db = require('../db');
 const { authRequired, JWT_SECRET } = require('../middleware/auth');
+const { createNotification } = require('../notifications');
 
 const router = express.Router();
 const avatarDir = path.join(__dirname, '..', 'uploads', 'avatars');
@@ -44,6 +45,21 @@ router.post('/register', (req, res) => {
     const hash = bcrypt.hashSync(String(password), 10);
     const stmt = db.prepare('INSERT INTO users (student_id, name, password) VALUES (?, ?, ?)');
     const result = stmt.run(sid, displayName, hash);
+
+    createNotification({
+      userId: result.lastInsertRowid,
+      type: 'system',
+      title: `Welcome to ISET Community, ${displayName}!`,
+      body: 'Your student account is ready. Discover the student directory, chat with classmates and explore the campus information.',
+      data: { screen: 'home' },
+    });
+    createNotification({
+      userId: result.lastInsertRowid,
+      type: 'announcement',
+      title: 'ISET Zaghouan guide is now available offline',
+      body: 'Open "ISET info" from the home page to read campus, department and contact details without a connection.',
+      data: { screen: 'iset_info', section: 'about' },
+    });
 
     res.status(201).json({
       message: 'User registered',
@@ -132,7 +148,8 @@ router.patch('/password', authRequired, (req, res) => {
   }
 });
 
-// Upload the signed-in user's avatar as a raw JPEG, PNG, or WebP body.
+// Upload the signed-in user's avatar as a raw image/jpeg, image/png, or
+// image/webp request body. Images are capped at 5 MiB and stored locally.
 router.put(
   '/profile/photo',
   authRequired,
@@ -188,9 +205,23 @@ router.delete('/profile/photo', authRequired, (req, res) => {
   }
 });
 
-// Get all users (protected)
+// Get all users (protected). Optional ?q= filters name and student ID.
 router.get('/users', authRequired, (req, res) => {
-  const users = db.prepare('SELECT id, student_id, name, avatar_url FROM users WHERE id != ?').all(req.user.user_id);
+  const me = req.user.user_id;
+  const query = String(req.query.q || '').trim();
+  if (!query) {
+    const users = db.prepare('SELECT id, student_id, name, avatar_url FROM users WHERE id != ?').all(me);
+    return res.json({ users });
+  }
+  const like = `%${query}%`;
+  const users = db
+    .prepare(
+      `SELECT id, student_id, name, avatar_url FROM users
+       WHERE id != ? AND (name LIKE ? OR student_id LIKE ?)
+       ORDER BY name COLLATE NOCASE
+       LIMIT 50`
+    )
+    .all(me, like, like);
   res.json({ users });
 });
 
