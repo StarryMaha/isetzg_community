@@ -9,6 +9,7 @@ db.exec(`
     student_id TEXT UNIQUE NOT NULL,
     name TEXT NOT NULL,
     password TEXT NOT NULL,
+    avatar_url TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 
@@ -22,6 +23,12 @@ db.exec(`
     FOREIGN KEY (receiver_id) REFERENCES users(id)
   );
 `);
+
+// Add profile photo storage to existing databases.
+const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+if (!userCols.includes('avatar_url')) {
+  db.exec('ALTER TABLE users ADD COLUMN avatar_url TEXT');
+}
 
 // One-time migration: hash any legacy plaintext passwords already in the DB.
 // Existing accounts keep working after the switch to bcrypt.
